@@ -6,7 +6,7 @@ A small REST API that lets customers send money in USD to saved recipients.
 It validates each request, calculates the fee (3% of the amount, minimum
 USD 2.00), stores the transfer as PENDING, and lets you fetch, list or cancel it.
 
-**Stack:** Python 3, Flask, SQLite, pytest, GitHub Actions (Docker: see below)
+**Stack:** Python 3, Flask, SQLite, gunicorn, pytest, GitHub Actions (Docker: see below)
 
 ## Where I focused
 
@@ -93,6 +93,7 @@ Every error has the same shape: `{"error": "message"}`.
   always return rows.
 
 ## Docker
+- docker compose up --build
 
 
 ## What I would do next
@@ -105,3 +106,4 @@ Every error has the same shape: `{"error": "message"}`.
 - Rate limiting and request logging
 - A simple web page that uses the API
 
+Everything in the brief is built. I did not build a web or mobile front end, because I chose to focus on the backend. The Docker setup was tested locally on Windows and the tests run in GitHub Actions.
