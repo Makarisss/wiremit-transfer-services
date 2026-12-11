@@ -30,3 +30,7 @@ def calculate_fee(amount) -> Decimal:
 
     fee = (amount * FEE_RATE).quantize(CENT, rounding=ROUND_HALF_UP)
     return max(fee, MIN_FEE)
+
+def to_cents(amount: Decimal) -> int:
+    """Convert a Decimal dollar amount (max 2 decimals) to whole cents."""
+    return int((amount * 100).to_integral_value())
