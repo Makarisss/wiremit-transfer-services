@@ -5,7 +5,7 @@ from flask import Blueprint, jsonify, request
 
 from .db import get_db
 from .fees import calculate_fee, to_cents
-from .validation import ValidationError, validate_create_transfer
+from .validation import MAX_SQLITE_INT, ValidationError, validate_create_transfer
 
 bp = Blueprint("api", __name__)
 
@@ -78,3 +78,81 @@ def create_transfer():
         "SELECT * FROM transfers WHERE id = ?", (cursor.lastrowid,)
     ).fetchone()
     return jsonify(transfer_to_dict(row)), 201
+
+VALID_STATUSES = {"PENDING", "PAID", "FAILED", "CANCELLED"}
+
+
+def find_transfer(transfer_id):
+    # SQLite cannot hold integers above 2 to the power 63-1, so such an id cannot exist.
+    if transfer_id > MAX_SQLITE_INT:
+        return None
+    return get_db().execute(
+        "SELECT * FROM transfers WHERE id = ?", (transfer_id,)
+    ).fetchone()
+
+
+@bp.get("/transfers/<int:transfer_id>")
+def get_transfer(transfer_id):
+    row = find_transfer(transfer_id)
+    if row is None:
+        return error("Transfer not found", 404)
+    return jsonify(transfer_to_dict(row))
+
+
+@bp.patch("/transfers/<int:transfer_id>/cancel")
+def cancel_transfer(transfer_id):
+    if find_transfer(transfer_id) is None:
+        return error("Transfer not found", 404)
+
+    db = get_db()
+    # Only changes the row if it is still PENDING.
+    cursor = db.execute(
+        "UPDATE transfers SET status = 'CANCELLED' WHERE id = ? AND status = 'PENDING'",
+        (transfer_id,),
+    )
+    db.commit()
+
+    row = find_transfer(transfer_id)
+    if cursor.rowcount == 0:
+        return error(
+            f"Only PENDING transfers can be cancelled (current status: {row['status']})",
+            409,
+        )
+    return jsonify(transfer_to_dict(row))
+
+
+@bp.get("/customers/<int:customer_id>/transfers")
+def list_customer_transfers(customer_id):
+    status = request.args.get("status")
+    if status is not None:
+        status = status.upper()
+        if status not in VALID_STATUSES:
+            return error(
+                "status must be one of: " + ", ".join(sorted(VALID_STATUSES)), 400
+            )
+
+    db = get_db()
+    if customer_id > MAX_SQLITE_INT or db.execute(
+        "SELECT id FROM customers WHERE id = ?", (customer_id,)
+    ).fetchone() is None:
+        return error("Customer not found", 404)
+
+    sql = "SELECT * FROM transfers WHERE customer_id = ?"
+    params = [customer_id]
+    if status:
+        sql += " AND status = ?"
+        params.append(status)
+    sql += " ORDER BY created_at DESC, id DESC"
+
+    rows = db.execute(sql, params).fetchall()
+    return jsonify(customerId=customer_id, transfers=[transfer_to_dict(r) for r in rows])
+
+
+@bp.app_errorhandler(404)
+def handle_404(exc):
+    return error("Not found", 404)
+
+
+@bp.app_errorhandler(405)
+def handle_405(exc):
+    return error("Method not allowed", 405)
